@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Keyword Spotting Voice Demo</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 600px; margin: 50px auto; padding: 20px; background: #f8fafc; }
+    .card { background: white; padding: 28px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
+    h2 { margin-top: 0; color: #0f172a; }
+    .badges span { display: inline-block; background: #e2e8f0; padding: 4px 10px; border-radius: 6px; font-weight: 600; margin: 2px; font-size: 0.85rem; }
+    button { background: #2563eb; color: white; border: none; padding: 12px 18px; border-radius: 8px; font-size: 1rem; cursor: pointer; margin-top: 10px; }
+    button:disabled { background: #94a3b8; }
+    button.recording { background: #dc2626; }
+    .section { margin-top: 22px; padding-top: 18px; border-top: 1px solid #e2e8f0; }
+    #resultBox { margin-top: 24px; padding: 18px; border-radius: 8px; display: none; }
+    .success { background: #dcfce7; border: 1px solid #16a34a; color: #14532d; }
+    .rejected { background: #f1f5f9; border: 1px solid #64748b; color: #334155; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>Voice Command Classifier</h2>
+    <p>Supported commands:
+      <span class="badges">
+        <span>YES</span><span>NO</span><span>UP</span><span>DOWN</span><span>STOP</span><span>GO</span>
+      </span>
+    </p>
+
+    <div class="section">
+      <strong>Option 1: Live Microphone (1.5s clip)</strong><br>
+      <button id="recordBtn">Start Recording</button>
+    </div>
+
+    <div class="section">
+      <strong>Option 2: Upload Audio File (.wav, .mp3, .m4a)</strong><br><br>
+      <input type="file" id="fileInput" accept="audio/*">
+      <button id="uploadBtn">Classify File</button>
+    </div>
+
+    <div id="resultBox">
+      <h3 id="resultTitle" style="margin:0 0 8px 0;"></h3>
+      <div id="resultMeta"></div>
+    </div>
+  </div>
+
+  <script>
+    const resultBox = document.getElementById("resultBox");
+    const resultTitle = document.getElementById("resultTitle");
+    const resultMeta = document.getElementById("resultMeta");
+    const recordBtn = document.getElementById("recordBtn");
+
+    async function sendAudio(blob, filename) {
+      const formData = new FormData();
+      formData.append("audio", blob, filename);
+
+      resultBox.style.display = "block";
+      resultBox.className = "rejected";
+      resultTitle.textContent = "Processing audio...";
+      resultMeta.textContent = "";
+
+      const res = await fetch("/predict", { method: "POST", body: formData });
+      const data = await res.json();
+
+      if (data.error) {
+        resultTitle.textContent = "Error: " + data.error;
+        return;
+      }
+
+      resultBox.className = data.detected ? "success" : "rejected";
+      resultTitle.textContent = data.display_text;
+      resultMeta.textContent = `Top Class: ${data.raw_label} | Confidence: ${data.confidence}% | CPU Latency: ${data.latency_ms} ms`;
+    }
+
+    // Option 1: Browser Microphone Capture
+    recordBtn.onclick = async () => {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mediaRecorder = new MediaRecorder(stream);
+      const chunks = [];
+
+      mediaRecorder.ondataavailable = e => chunks.push(e.data);
+      mediaRecorder.onstop = () => {
+        stream.getTracks().forEach(t => t.stop());
+        const blob = new Blob(chunks, { type: "audio/webm" });
+        sendAudio(blob, "mic_recording.webm");
+      };
+
+      recordBtn.disabled = true;
+      recordBtn.classList.add("recording");
+      recordBtn.textContent = "Listening... Speak now";
+      mediaRecorder.start();
+
+      setTimeout(() => {
+        mediaRecorder.stop();
+        recordBtn.disabled = false;
+        recordBtn.classList.remove("recording");
+        recordBtn.textContent = "Start Recording";
+      }, 1500);
+    };
+
+    // Option 2: File Upload
+    document.getElementById("uploadBtn").onclick = () => {
+      const file = document.getElementById("fileInput").files[0];
+      if (!file) return alert("Please select an audio file first.");
+      sendAudio(file, file.name);
+    };
+  </script>
+</body>
+</html>
